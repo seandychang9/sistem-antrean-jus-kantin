@@ -56,3 +56,4 @@ Repository saat ini berisi kerangka awal proyek. Implementasi fitur inti dikerja
 ## Tim
 
 - [@seandychang9](https://github.com/seandychang9)
+- [@CelvinAprilian-cloud](https://github.com/CelvinAprilian-cloud/CelvinAprilian-cloud)
