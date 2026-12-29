@@ -250,46 +250,136 @@ void cariPesanan(void) {
     if (!ketemu) printf("Tidak ditemukan.\n");
 }
 
-// ---------- SORTING (bubble sort) ---------- //
-int totalBuah(Pesanan q[], int m, const char *buah) {
-    int i;
-    int total = 0;
-    for (i = 0; i < m; i++)
-        if (strcmp(q[i].buah, buah) == 0) total += q[i].jumlah;
-    return total;
+// ---------- PRIORITAS ANTREAN & BATCH PRODUCTION ---------- //
+
+// Memeriksa apakah suatu resep menggunakan buah tertentu.
+// Resep disimpan seperti: apel+alpukat+mangga
+int memakaiBuah(const char *resep, const char *buah) {
+    char salinan[100];
+    char *token;
+
+    snprintf(salinan, sizeof salinan, "%s", resep);
+    token = strtok(salinan, "+");
+
+    while (token != NULL) {
+        if (strcmp(token, buah) == 0) return 1;
+        token = strtok(NULL, "+");
+    }
+    return 0;
 }
 
-// 1 jika a harus berada di belakang b
-int harusTukar(Pesanan q[], int m, Pesanan a, Pesanan b, int mode) {
-    if (mode == 2) {
-        int ta = totalBuah(q, m, a.buah), tb = totalBuah(q, m, b.buah);
-        if (ta != tb) return ta < tb;
-        int c = strcmp(a.buah, b.buah);      // buah sama tetap berkumpul
-        if (c != 0) return c > 0;
-    }
+// Antrean memakai FIFO: waktu paling awal diproses lebih dahulu.
+// Jika waktunya sama, ID yang lebih kecil didahulukan.
+int harusTukarFIFO(Pesanan a, Pesanan b) {
     if (a.waktu != b.waktu) return a.waktu > b.waktu;
-    return a.id > b.id;                      // detik yang sama
+    return a.id > b.id;
 }
 
 void lihatAntrean(void) {
-    int i;
-    int j;
+    int i, j, m = 0;
     Pesanan q[MAKS];
-    int m = 0;
-    for (i = 0; i < n; i++)              // hanya yang lunas & belum selesai
-        if (data[i].lunas && !data[i].selesai) q[m++] = data[i];
-    if (m == 0) { printf("Antrean kosong.\n"); return; }
 
-    int mode = bacaAngka("Urutkan 1.Waktu pesan 2.Buah terbanyak: ", 1, 2);
-    for (i = 0; i < m - 1; i++)
-        for (j = 0; j < m - 1 - i; j++)
-            if (harusTukar(q, m, q[j], q[j + 1], mode)) {
-                Pesanan t = q[j];
+    // Hanya pesanan yang sudah lunas dan belum selesai.
+    for (i = 0; i < n; i++) {
+        if (data[i].lunas && !data[i].selesai) {
+            q[m++] = data[i];
+        }
+    }
+
+    if (m == 0) {
+        printf("Antrean produksi kosong. Pastikan ada pesanan yang sudah lunas.\n");
+        return;
+    }
+
+    // Urutkan berdasarkan FIFO tanpa mengubah data asli.
+    for (i = 0; i < m - 1; i++) {
+        for (j = 0; j < m - 1 - i; j++) {
+            if (harusTukarFIFO(q[j], q[j + 1])) {
+                Pesanan sementara = q[j];
                 q[j] = q[j + 1];
-                q[j + 1] = t;
+                q[j + 1] = sementara;
             }
+        }
+    }
+
+    printf("\nANTREAN PRODUKSI (FIFO)\n");
+    printf("Pesanan paling lama yang sudah lunas berada di urutan pertama.\n");
     header();
     for (i = 0; i < m; i++) baris(q[i]);
+}
+
+// Menghitung kebutuhan bahan dari semua pesanan yang siap diproduksi.
+// Satu gelas resep apel+alpukat dihitung sebagai 1 porsi apel
+// dan 1 porsi alpukat. Hasil jus setiap pelanggan tetap dibuat terpisah.
+void lihatBatchBahan(void) {
+    int i, j, k;
+    int total[JML_MENU];
+    int jumlahPesanan = 0;
+    int totalGelas = 0;
+    int adaBahan = 0;
+
+    for (i = 0; i < JML_MENU; i++) total[i] = 0;
+
+    for (i = 0; i < n; i++) {
+        if (data[i].lunas && !data[i].selesai) {
+            jumlahPesanan++;
+            totalGelas += data[i].jumlah;
+
+            for (j = 0; j < JML_MENU; j++) {
+                if (memakaiBuah(data[i].buah, MENU[j])) {
+                    total[j] += data[i].jumlah;
+                }
+            }
+        }
+    }
+
+    printf("\n");
+    garis();
+    judul("REKAP BATCH BAHAN");
+    garis();
+
+    if (jumlahPesanan == 0) {
+        printf("Belum ada pesanan lunas yang menunggu produksi.\n");
+        return;
+    }
+
+    printf("Jumlah pesanan siap produksi : %d\n", jumlahPesanan);
+    printf("Total gelas yang harus dibuat: %d\n", totalGelas);
+    printf("\n%-15s %-18s %s\n", "NAMA BUAH", "KEBUTUHAN PORSI", "STATUS STOK");
+    printf("--------------------------------------------------\n");
+
+    for (i = 0; i < JML_MENU; i++) {
+        if (total[i] > 0) {
+            printf("%-15s %-18d %s\n",
+                   MENU[i], total[i], habis[i] ? "HABIS" : "Tersedia");
+            adaBahan = 1;
+        }
+    }
+
+    if (!adaBahan) printf("Tidak ada bahan yang tercatat.\n");
+
+    printf("\nDETAIL PESANAN PER BAHAN\n");
+    printf("--------------------------------------------------\n");
+
+    for (i = 0; i < JML_MENU; i++) {
+        if (total[i] > 0) {
+            printf("%s: ", MENU[i]);
+            k = 0;
+
+            for (j = 0; j < n; j++) {
+                if (data[j].lunas && !data[j].selesai &&
+                    memakaiBuah(data[j].buah, MENU[i])) {
+                    if (k > 0) printf(", ");
+                    printf("ID %d (%d gelas)", data[j].id, data[j].jumlah);
+                    k++;
+                }
+            }
+            printf("\n");
+        }
+    }
+
+    printf("\nCATATAN: Rekap ini untuk persiapan bahan bersama.\n");
+    printf("Setiap pesanan tetap dibuat sesuai resep dan ID masing-masing.\n");
 }
 
 // ---------- CREATE, UPDATE, DELETE ---------- //
@@ -375,21 +465,23 @@ void menuAdmin(void) {
     do {
         banner();
         item("1. Lihat semua pesanan");
-        item("2. Lihat antrean produksi");
-        item("3. Ubah status (lunas / selesai)");
-        item("4. Batalkan pesanan");
-        item("5. Cari pesanan");
-        item("6. Atur stok buah");
+        item("2. Lihat antrean produksi (FIFO)");
+        item("3. Rekap batch bahan");
+        item("4. Ubah status (lunas / selesai)");
+        item("5. Batalkan pesanan");
+        item("6. Cari pesanan");
+        item("7. Atur stok buah");
         item("0. Logout");
         garis();
-        pilih = bacaAngka("Pilih: ", 0, 6);
+        pilih = bacaAngka("Pilih: ", 0, 7);
         switch (pilih) {
             case 1: lihatSemua(); break;
             case 2: lihatAntrean(); break;
-            case 3: ubahStatus(); break;
-            case 4: batalkan(); break;
-            case 5: cariPesanan(); break;
-            case 6: aturStok(); break;
+            case 3: lihatBatchBahan(); break;
+            case 4: ubahStatus(); break;
+            case 5: batalkan(); break;
+            case 6: cariPesanan(); break;
+            case 7: aturStok(); break;
         }
     } while (pilih != 0);
 }
